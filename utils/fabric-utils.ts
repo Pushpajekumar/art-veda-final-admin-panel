@@ -6,6 +6,202 @@ import {
   Object as FabricObjectClass,
 } from "fabric";
 
+// -----------------------------------------------------------------------------
+// Video helpers (Fabric.js v6 compatible)
+// -----------------------------------------------------------------------------
+
+const VIDEO_DEFAULT_WIDTH = 720;
+const VIDEO_DEFAULT_HEIGHT = 1280;
+
+const VIDEO_CUSTOM_PROPS = ["video_src", "originalVideoUrl", "isVideo"];
+
+let isVideoSerializationInitialized = false;
+let globalVideoRenderLoopId: number | null = null;
+let globalVideoCanvas: Canvas | null = null;
+
+function initializeVideoSerialization() {
+  if (isVideoSerializationInitialized) return;
+
+  const originalToObject = FabricObjectClass.prototype.toObject;
+
+  FabricObjectClass.prototype.toObject = function (
+    this: FabricObject,
+    propertiesToInclude: string[] = []
+  ) {
+    const mergedProps = [
+      ...new Set([...propertiesToInclude, ...VIDEO_CUSTOM_PROPS]),
+    ];
+    return originalToObject.call(this, mergedProps);
+  };
+
+  isVideoSerializationInitialized = true;
+  console.log("✅ Video serialization initialized");
+}
+
+function getVideoElement(url: string, width?: number, height?: number) {
+  const video = document.createElement("video");
+  video.width = width || VIDEO_DEFAULT_WIDTH;
+  video.height = height || VIDEO_DEFAULT_HEIGHT;
+  video.muted = true;
+  video.crossOrigin = "anonymous";
+  video.playsInline = true;
+  video.loop = true;
+
+  const source = document.createElement("source");
+  source.src = url;
+  source.type = "video/mp4";
+  video.appendChild(source);
+
+  return video;
+}
+
+function startGlobalVideoRenderLoop(canvas: Canvas) {
+  if (globalVideoCanvas === canvas && globalVideoRenderLoopId !== null) {
+    return;
+  }
+
+  if (globalVideoRenderLoopId !== null) {
+    cancelAnimationFrame(globalVideoRenderLoopId);
+  }
+
+  globalVideoCanvas = canvas;
+
+  const render = () => {
+    if (!globalVideoCanvas) return;
+    globalVideoCanvas.renderAll();
+    globalVideoRenderLoopId = requestAnimationFrame(render);
+  };
+
+  globalVideoRenderLoopId = requestAnimationFrame(render);
+}
+
+export function stopGlobalVideoRenderLoop() {
+  if (globalVideoRenderLoopId !== null) {
+    cancelAnimationFrame(globalVideoRenderLoopId);
+    globalVideoRenderLoopId = null;
+    globalVideoCanvas = null;
+  }
+}
+
+export const addVideoToCanvas = async (
+  canvas: Canvas | null,
+  videoUrl: string
+): Promise<FabricObject | null> => {
+  if (!canvas) {
+    console.error("Canvas is null. Cannot add video.");
+    return null;
+  }
+
+  try {
+    const videoElement = getVideoElement(videoUrl);
+    const fabricVideo = new FabricImage(videoElement, {
+      id: `video-${Date.now()}`,
+      left: 100,
+      top: 100,
+    });
+
+    (fabricVideo as any).set("video_src", videoUrl);
+    (fabricVideo as any).set("originalVideoUrl", videoUrl);
+    (fabricVideo as any).set("isVideo", true);
+
+    canvas.add(fabricVideo);
+    canvas.setActiveObject(fabricVideo);
+    canvas.requestRenderAll();
+
+    await videoElement.play().catch((err) => {
+      console.warn("Autoplay prevented for video", err);
+    });
+
+    startGlobalVideoRenderLoop(canvas);
+    console.log("🎞️ Video added to canvas:", videoUrl);
+    return fabricVideo;
+  } catch (error) {
+    console.error("Failed to add video to canvas", error);
+    return null;
+  }
+};
+
+export const restoreVideosFromJSON = (canvas: Canvas, canvasData: any) => {
+  if (!canvas || !canvasData || !canvasData.objects) {
+    return;
+  }
+
+  const jsonObjects = canvasData.objects as any[];
+  if (!Array.isArray(jsonObjects) || jsonObjects.length === 0) return;
+
+  // Remove placeholder image objects that Fabric created for videos
+  const placeholders = canvas
+    .getObjects()
+    .filter((obj) =>
+      Boolean((obj as any).video_src || (obj as any).originalVideoUrl)
+    );
+
+  placeholders.forEach((placeholder) => {
+    canvas.remove(placeholder);
+  });
+
+  let restoredCount = 0;
+
+  jsonObjects.forEach((obj) => {
+    const videoUrl = obj.video_src || obj.originalVideoUrl;
+    if (!videoUrl) return;
+
+    const videoElement = getVideoElement(videoUrl, obj.width, obj.height);
+
+    const fabricVideo = new FabricImage(videoElement, {
+      id: obj.id || `video-${Date.now()}`,
+      left: obj.left ?? 0,
+      top: obj.top ?? 0,
+      scaleX: obj.scaleX ?? 1,
+      scaleY: obj.scaleY ?? 1,
+      angle: obj.angle ?? 0,
+      originX: obj.originX ?? "left",
+      originY: obj.originY ?? "top",
+      flipX: obj.flipX ?? false,
+      flipY: obj.flipY ?? false,
+      opacity: obj.opacity ?? 1,
+    });
+
+    (fabricVideo as any).set("video_src", videoUrl);
+    (fabricVideo as any).set(
+      "originalVideoUrl",
+      obj.originalVideoUrl || videoUrl
+    );
+    (fabricVideo as any).set("isVideo", obj.isVideo ?? true);
+
+    if (obj.lockMovementX !== undefined)
+      (fabricVideo as any).lockMovementX = obj.lockMovementX;
+    if (obj.lockMovementY !== undefined)
+      (fabricVideo as any).lockMovementY = obj.lockMovementY;
+    if (obj.lockRotation !== undefined)
+      (fabricVideo as any).lockRotation = obj.lockRotation;
+    if (obj.lockScalingX !== undefined)
+      (fabricVideo as any).lockScalingX = obj.lockScalingX;
+    if (obj.lockScalingY !== undefined)
+      (fabricVideo as any).lockScalingY = obj.lockScalingY;
+    if (obj.selectable !== undefined)
+      (fabricVideo as any).selectable = obj.selectable;
+    if (obj.hasControls !== undefined)
+      (fabricVideo as any).hasControls = obj.hasControls;
+    if (obj.label !== undefined) (fabricVideo as any).label = obj.label;
+
+    canvas.add(fabricVideo);
+    fabricVideo.setCoords();
+
+    videoElement.play().catch((err) => {
+      console.warn("Autoplay prevented during restore", err);
+    });
+
+    startGlobalVideoRenderLoop(canvas);
+    restoredCount += 1;
+  });
+
+  if (restoredCount > 0) {
+    console.log(`🎥 Restored ${restoredCount} video object(s) from JSON.`);
+    canvas.requestRenderAll();
+  }
+};
+
 interface TextOptions {
   left?: number;
   top?: number;
@@ -30,6 +226,8 @@ export const initializeFabric = async (
       isDrawingMode: false,
       renderOnAddRemove: true,
     });
+
+    initializeVideoSerialization();
 
     console.log("Canvas is initialized");
 
@@ -213,6 +411,7 @@ export function registerCustomProperties() {
     "hasControls",
     "locked",
     "label", // Add the label property
+    ...VIDEO_CUSTOM_PROPS,
   ];
 
   // Override toObject method to include our custom properties

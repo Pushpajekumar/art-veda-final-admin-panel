@@ -1,5 +1,6 @@
 "use client";
 import { useEditorStore } from "@/store/editor-store";
+import { restoreVideosFromJSON } from "@/utils/fabric-utils";
 import React, { use, useCallback, useEffect, useRef } from "react";
 import Canvas from "./canvas";
 import { useRouter } from "next/navigation";
@@ -78,7 +79,7 @@ const Editor = ({
   // Load the design with improved image quality
   const loadDesign = useCallback(async () => {
     if (!canvas || !designId || loadingAttempt || hasLoadedRef.current) return;
-    
+
     try {
       setLoading(true);
       setLoadingAttempt(true);
@@ -96,12 +97,12 @@ const Editor = ({
         try {
           if (design) {
             canvas.clear();
-            
+
             // Set dimensions at full size for better quality
             // Scaling down for display but keeping high resolution data
             const displayScale = 1.5;
-            const scaledWidth = (canvasWidth * displayScale);
-            const scaledHeight = (canvasHeight * displayScale);
+            const scaledWidth = canvasWidth * displayScale;
+            const scaledHeight = canvasHeight * displayScale;
 
             if (canvasWidth && canvasHeight) {
               // Enable retina scaling for better image quality
@@ -140,13 +141,13 @@ const Editor = ({
                 obj.setCoords();
 
                 // For image objects, improve rendering quality
-                if (obj.type === 'image') {
+                if (obj.type === "image") {
                   // Preserve original dimensions for export
                   obj.set({
                     // Enable better image rendering
                     imageSmoothing: true,
                     // Set higher quality rendering
-                    dirty: true
+                    dirty: true,
                   });
                 }
 
@@ -159,7 +160,9 @@ const Editor = ({
                 if (obj.hasOwnProperty("selectable"))
                   obj.selectable = obj.selectable;
               });
-              
+
+              restoreVideosFromJSON(canvas, canvasData);
+
               // Improve rendering quality
               canvas.renderAll();
               // Set higher rendering quality
@@ -203,7 +206,16 @@ const Editor = ({
       setError("failed to load design");
       setLoading(false);
     }
-  }, [canvas, designId, loadingAttempt, setDesignId, setName, canvasData, canvasWidth, canvasHeight]);
+  }, [
+    canvas,
+    designId,
+    loadingAttempt,
+    setDesignId,
+    setName,
+    canvasData,
+    canvasWidth,
+    canvasHeight,
+  ]);
 
   useEffect(() => {
     if (designId && canvas && !loadingAttempt && !hasLoadedRef.current) {
@@ -236,12 +248,12 @@ const Editor = ({
       if (obj && !obj.hasOwnProperty("label")) {
         obj.set("label", "");
       }
-      
+
       // For image objects, set higher quality rendering
-      if (obj.type === 'image') {
+      if (obj.type === "image") {
         obj.set({
           imageSmoothing: true,
-          dirty: true
+          dirty: true,
         });
         canvas.requestRenderAll();
       }
@@ -277,7 +289,6 @@ const Editor = ({
 };
 
 export default Editor;
-
 
 // "use client";
 // import { useEditorStore } from "@/store/editor-store";

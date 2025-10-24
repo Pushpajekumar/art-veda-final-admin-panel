@@ -9,6 +9,7 @@ import {
   LogOut,
   Calendar,
   Bell,
+  Video,
 } from "lucide-react";
 import {
   Sidebar,
@@ -38,6 +39,11 @@ const items = [
     title: "Posts",
     url: "/admin/posts",
     icon: BookTemplate,
+  },
+  {
+    title: "Video Posts",
+    url: "/admin/video-posts",
+    icon: Video,
   },
   {
     title: "Frames",

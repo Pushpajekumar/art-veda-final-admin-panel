@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useEditorStore } from "@/store/editor-store";
 import { ChevronDown, Download, Eye, Pencil, SaveIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import ExportModal from "./export-modal";
@@ -24,9 +24,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../ui/select";
-import { Label } from "../ui/label";
+import { usePathname } from "next/navigation";
 
-function Header({ isFrame = false }) {
+function Header({ isFrame = false, isVideo = false }) {
   const {
     isEditing,
     setIsEditing,
@@ -40,6 +40,12 @@ function Header({ isFrame = false }) {
   const [isLoading, setIsLoading] = useState(false);
   const [subCategories, setSubCategories] = useState<any[]>([]);
   const [selectedSubCategory, setSelectedSubCategory] = useState<string>("");
+  const pathname = usePathname();
+
+  const isVideoMode = useMemo(() => {
+    if (isVideo) return true;
+    return pathname?.includes("video-posts") ?? false;
+  }, [isVideo, pathname]);
 
   useEffect(() => {
     if (!canvas) return;
@@ -106,7 +112,7 @@ function Header({ isFrame = false }) {
 
         console.log(imageUrl);
 
-        // Include lock properties in serialization
+        // Include lock properties and video metadata in serialization
         const propertiesToInclude = [
           "id",
           "filters",
@@ -118,6 +124,10 @@ function Header({ isFrame = false }) {
           "selectable",
           "hasControls",
           "locked",
+          "label",
+          "isVideo",
+          "video_src",
+          "originalVideoUrl",
         ];
 
         const canvasData = canvas.toObject(propertiesToInclude);
@@ -128,6 +138,9 @@ function Header({ isFrame = false }) {
           // Determine which collection to save to based on whether this is a frame or template
           const collectionId = isFrame
             ? (process.env.NEXT_PUBLIC_APPWRITE_FRAMES_COLLECTION_ID as string)
+            : isVideoMode
+            ? (process.env
+                .NEXT_PUBLIC_APPWRITE_VIDEO_POST_COLLECTION_ID as string)
             : (process.env.NEXT_PUBLIC_APPWRITE_POSTS_COLLECTION_ID as string);
 
           // Prepare update data
@@ -145,20 +158,34 @@ function Header({ isFrame = false }) {
             updateData.subCategory = selectedSubCategory;
           }
 
+          if (!designId) {
+            throw new Error("Design ID missing. Cannot save template.");
+          }
+
           await database.updateDocument(
             process.env.NEXT_PUBLIC_APPWRITE_DATABASE_ID as string,
             collectionId,
-            designId!,
+            designId,
             updateData
           );
         }
       }
     } catch (error) {
       console.error("Error saving design", error);
-      toast.error(`Failed to save ${isFrame ? "frame" : "design"}`);
+      const errorLabel = isFrame
+        ? "frame"
+        : isVideoMode
+        ? "video post"
+        : "design";
+      toast.error(`Failed to save ${errorLabel}`);
     } finally {
       setIsLoading(false);
-      toast.success(`${isFrame ? "Frame" : "Design"} saved successfully`);
+      const successLabel = isFrame
+        ? "Frame"
+        : isVideoMode
+        ? "Video Post"
+        : "Design";
+      toast.success(`${successLabel} saved successfully`);
     }
   };
 
